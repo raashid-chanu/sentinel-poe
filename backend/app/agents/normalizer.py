@@ -12,20 +12,11 @@ class ReportNormalizer:
         if not api_key:
             raise ValueError("GEMINI_API_KEY environment variable is not set.")
         self.client = genai.Client(api_key=api_key)
-
-        if models:
-            self.models = models
-        else:
-            # Discover active Gemini 3+ models enabled on this API key
-            available = [
-                m.name.replace("models/", "")
-                for m in self.client.models.list()
-                if "gemini-3" in m.name and "generateContent" in (m.supported_actions or [])
-            ]
-            # Prioritize flash-lite / flash first for fast structured triage
-            available.sort(key=lambda x: (0 if "flash-lite" in x else 1 if "flash" in x else 2, x))
-            self.models = available or ["gemini-3.5-flash-lite"]
-            print("Active Gemini models detected:", self.models)
+        self.models = models or [
+            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+        ]
 
     def normalize(self, report: BugReportInput) -> NormalizedExploit:
         prompt = (
@@ -53,13 +44,12 @@ class ReportNormalizer:
                     if raw.startswith("```"):
                         raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
                     return NormalizedExploit.model_validate_json(raw)
-                except ServerError as e:
-                    # 503 temporary demand spike -> wait with backoff and retry same model
-                    last_err = e
-                    time.sleep(2 ** attempt)
                 except ClientError as e:
-                    # 404/400 -> move immediately to next model
                     last_err = e
                     break
+                except Exception as e:
+                    # Handles 503 ServerError AND transient ConnectError / Connection reset
+                    last_err = e
+                    time.sleep(2 ** attempt)
 
         raise RuntimeError(f"All models failed. Last error: {last_err}")

@@ -40,6 +40,13 @@ class HardenedSandboxRunner:
 
         with tempfile.TemporaryDirectory(prefix="sentinel_poe_") as tmpdir:
             os.chmod(tmpdir, 0o755)
+            pub_dir = os.path.join(tmpdir, "public_docs")
+            os.makedirs(pub_dir, exist_ok=True)
+            os.chmod(pub_dir, 0o755)
+            sample_doc = os.path.join(pub_dir, "readme.txt")
+            with open(sample_doc, "w", encoding="utf-8") as sf:
+                sf.write("Public documentation file.")
+            os.chmod(sample_doc, 0o644)
             for filename, content in {
                 "target_app.py": target_code,
                 "poc.py": poc_code,

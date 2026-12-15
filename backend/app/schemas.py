@@ -11,6 +11,15 @@ class VulnCategory(str, Enum):
     OTHER = "other"
 
 
+class TriageVerdict(str, Enum):
+    CONFIRMED_EXPLOIT = "CONFIRMED_EXPLOIT"
+    FALSE_POSITIVE = "FALSE_POSITIVE"
+    PATCH_VERIFIED = "PATCH_VERIFIED"
+    PATCH_FAILED = "PATCH_FAILED"
+    HALLUCINATED_TARGET = "HALLUCINATED_TARGET"
+    INCONCLUSIVE = "INCONCLUSIVE"
+
+
 class BugReportInput(BaseModel):
     report_id: str = Field(..., description="Unique identifier for the triage ticket")
     repo_url: str = Field(..., description="Target Git repository URL")
@@ -28,7 +37,7 @@ class NormalizedExploit(BaseModel):
 
 
 class SandboxTelemetry(BaseModel):
-    sandbox_label: str  # "target_unpatched" or "control_baseline"
+    sandbox_label: str  # "target_unpatched", "control_baseline", or "patched_candidate"
     exit_code: int
     timed_out: bool = False
     oom_killed: bool = False
@@ -37,3 +46,19 @@ class SandboxTelemetry(BaseModel):
     stderr: str
     canary_compromised: bool = False
     sanitizer_triggered: bool = False
+
+
+class PatchProposal(BaseModel):
+    patched_code: str = Field(..., description="Complete, drop-in fixed Python file content")
+    root_cause_summary: str = Field(..., description="Concise explanation of the flaw and fix")
+
+
+class TriageReport(BaseModel):
+    report_id: str
+    verdict: TriageVerdict
+    exploit: Optional[NormalizedExploit] = None
+    unpatched_telemetry: Optional[SandboxTelemetry] = None
+    control_telemetry: Optional[SandboxTelemetry] = None
+    patched_telemetry: Optional[SandboxTelemetry] = None
+    patch: Optional[PatchProposal] = None
+    reasoning: str
