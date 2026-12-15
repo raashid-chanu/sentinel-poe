@@ -2,7 +2,7 @@ import os
 import time
 from google import genai
 from google.genai import types
-from google.genai.errors import ServerError, ClientError
+from google.genai.errors import ClientError
 from app.schemas import BugReportInput, NormalizedExploit
 
 
@@ -21,8 +21,12 @@ class ReportNormalizer:
     def normalize(self, report: BugReportInput) -> NormalizedExploit:
         prompt = (
             "You are a security triage parser. Extract the structured vulnerability details "
-            "and a minimal, self-contained executable Proof-of-Concept (PoC) script from the "
-            "following bug report. The PoC must import from `target_app`.\n\n"
+            "and a minimal, self-contained executable Proof-of-Concept (PoC) from the bug report.\n"
+            "Rules by language:\n"
+            "- If Python (`language='python'`): the PoC must import from `target_app`.\n"
+            "- If C/C++ (`language='c'` or `'cpp'`): the PoC is compiled alongside `target_app.c` into one binary. "
+            "Declare the target function prototype (`extern ...` or standard signature), define `int main(void)`, "
+            "and invoke the vulnerable function with the exploit input. Do NOT redefine the target function inside `poc_script`.\n\n"
             f"Report ID: {report.report_id}\n"
             f"Raw Markdown:\n{report.raw_markdown}"
         )
@@ -48,7 +52,6 @@ class ReportNormalizer:
                     last_err = e
                     break
                 except Exception as e:
-                    # Handles 503 ServerError AND transient ConnectError / Connection reset
                     last_err = e
                     time.sleep(2 ** attempt)
 

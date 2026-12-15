@@ -11,24 +11,36 @@ from app.sandbox.docker_runner import HardenedSandboxRunner
 
 app = FastAPI(
     title="Sentinel-PoE",
-    description="Automated Bug-Bounty Triage, Differential Sandbox Verifier & Autonomous Patcher",
-    version="1.0.0",
+    description="Polyglot Automated Bug-Bounty Triage, Differential Sandbox Verifier & Autonomous Patcher",
+    version="1.1.0",
 )
 
 
 class TriageRequest(BaseModel):
     report: BugReportInput
-    target_source: str = Field(..., description="Unpatched target Python file content")
-    control_source: str = Field(..., description="Hardened control baseline Python file content")
+    target_source: str = Field(..., description="Unpatched target source file content")
+    control_source: str = Field(..., description="Hardened control baseline source file content")
     functional_test_script: Optional[str] = Field(
-        None, description="Optional script verifying legitimate behavior after patching"
+        None, description="Optional test script/harness verifying legitimate behavior after patching"
     )
     auto_patch: bool = Field(True, description="Synthesize and verify a patch when exploit is confirmed")
 
 
+def _execute_in_sandbox(
+    runner: HardenedSandboxRunner,
+    language: str,
+    label: str,
+    target_code: str,
+    poc_code: str,
+):
+    if language in ("c", "cpp"):
+        return runner.run_c_cpp_poc(label, target_code, poc_code)
+    return runner.run_python_poc(label, target_code, poc_code)
+
+
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "service": "sentinel-poe"}
+    return {"status": "ok", "service": "sentinel-poe", "version": "1.1.0"}
 
 
 @app.post("/api/v1/triage", response_model=TriageReport)
@@ -39,21 +51,28 @@ def run_triage(req: TriageRequest) -> TriageReport:
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Report normalization failed: {e}")
 
-    # Stage 1: Static AST Pre-Filter (rejects hallucinated functions before Docker startup)
+    # Stage 1: Static AST Pre-Filter (Python & C/C++)
     if exploit.target_function:
         locator = ASTLocator()
-        if locator.extract_function(req.target_source, exploit.target_function) is None:
+        if locator.extract_function(req.target_source, exploit.target_function, exploit.language) is None:
             return TriageReport(
                 report_id=req.report.report_id,
                 verdict=TriageVerdict.HALLUCINATED_TARGET,
                 exploit=exploit,
-                reasoning=f"AST check failed: function `{exploit.target_function}` does not exist in target source.",
+                reasoning=(
+                    f"AST check failed ({exploit.language}): function `{exploit.target_function}` "
+                    "does not exist in target source."
+                ),
             )
 
     # Stage 2: Differential Sandbox Execution
     runner = HardenedSandboxRunner()
-    tel_unpatched = runner.run_python_poc("target_unpatched", req.target_source, exploit.poc_script)
-    tel_control = runner.run_python_poc("control_baseline", req.control_source, exploit.poc_script)
+    tel_unpatched = _execute_in_sandbox(
+        runner, exploit.language, "target_unpatched", req.target_source, exploit.poc_script
+    )
+    tel_control = _execute_in_sandbox(
+        runner, exploit.language, "control_baseline", req.control_source, exploit.poc_script
+    )
 
     verdict, reason = DifferentialOracle.evaluate_baseline(tel_unpatched, tel_control)
 
@@ -67,15 +86,17 @@ def run_triage(req: TriageRequest) -> TriageReport:
             reasoning=reason,
         )
 
-    # Stage 3: Autonomous Patch Synthesis & 3rd-Sandbox Verification
+    # Stage 3: Autonomous Patch Synthesis & Verification Sandboxes
     patcher = AutoPatcher()
     proposal = patcher.synthesize_patch(req.target_source, exploit, tel_unpatched)
 
-    tel_patched = runner.run_python_poc("patched_candidate", proposal.patched_code, exploit.poc_script)
+    tel_patched = _execute_in_sandbox(
+        runner, exploit.language, "patched_candidate", proposal.patched_code, exploit.poc_script
+    )
     tel_functional = None
     if req.functional_test_script:
-        tel_functional = runner.run_python_poc(
-            "patched_functional", proposal.patched_code, req.functional_test_script
+        tel_functional = _execute_in_sandbox(
+            runner, exploit.language, "patched_functional", proposal.patched_code, req.functional_test_script
         )
 
     final_verdict, patch_reason = DifferentialOracle.verify_patch(tel_patched, tel_functional)

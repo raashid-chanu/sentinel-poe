@@ -5,4 +5,5 @@ google-genai
 docker
 tree-sitter
 tree-sitter-python
+tree-sitter-c
 httpx

@@ -26,17 +26,21 @@ class AutoPatcher:
     ) -> PatchProposal:
         prompt = (
             "You are an expert application security engineer. Fix the vulnerability below with minimal, "
-            "idiomatic Python changes while preserving normal functionality for legitimate inputs.\n"
+            "idiomatic changes while preserving normal functionality for legitimate inputs.\n"
             "Security rules:\n"
-            "- For path traversal fixes, resolve paths with `os.path.realpath` and enforce boundary containment "
-            "using `os.path.commonpath([base_dir, target_path]) == base_dir` (never `startswith` without a trailing separator).\n"
-            "- Preserve existing function signatures and return values for valid inputs.\n\n"
+            "- For Python path traversal fixes, resolve paths with `os.path.realpath` and enforce boundary containment "
+            "using `os.path.commonpath([base_dir, target_path]) == base_dir`.\n"
+            "- For C/C++ memory corruption fixes, eliminate unbounded `strcpy`/`sprintf`/`memcpy` calls using "
+            "`snprintf` or explicit bounds checks against destination buffer size (`sizeof(buf)`), ensuring null-termination.\n"
+            "- Return the COMPLETE drop-in fixed file content in `patched_code`, preserving function signatures.\n\n"
+            f"Language: {exploit.language}\n"
             f"Vulnerability Category: {exploit.vuln_category.value}\n"
             f"Target Function: {exploit.target_function}\n"
-            f"PoC Script That Exploited It:\n{exploit.poc_script}\n\n"
+            f"PoC That Exploited It:\n{exploit.poc_script}\n\n"
             f"Sandbox Telemetry:\nCanary Compromised: {telemetry.canary_compromised}\n"
+            f"Sanitizer Triggered: {telemetry.sanitizer_triggered}\n"
             f"Stdout: {telemetry.stdout}\nStderr: {telemetry.stderr}\n\n"
-            f"Vulnerable Source Code (`target_app.py`):\n```python\n{vulnerable_code}\n```"
+            f"Vulnerable Source Code (`{exploit.target_file}`):\n```\n{vulnerable_code}\n```"
         )
 
         last_err = None

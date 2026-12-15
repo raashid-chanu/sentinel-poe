@@ -22,9 +22,38 @@ def read_doc(name: str) -> str:
         return f.read()
 """
 
+VULN_C_APP = """#include <string.h>
+#include <stdio.h>
+
+int parse_header(const char *input) {
+    char header_buf[16];
+    strcpy(header_buf, input);
+    return (int)strlen(header_buf);
+}
+"""
+
+SAFE_C_APP = """#include <string.h>
+#include <stdio.h>
+
+int parse_header(const char *input) {
+    char header_buf[16];
+    if (!input) return -1;
+    snprintf(header_buf, sizeof(header_buf), "%s", input);
+    return (int)strlen(header_buf);
+}
+"""
+
+C_FUNC_TEST = """#include <assert.h>
+int parse_header(const char *input);
+int main(void) {
+    assert(parse_header("Authorization") == 13);
+    return 0;
+}
+"""
+
 CASES = [
     {
-        "name": "True Exploit: Path Traversal + Auto-Patch + Functional Regression",
+        "name": "Python Path Traversal + Auto-Patch + Functional Regression",
         "expected": "PATCH_VERIFIED",
         "payload": {
             "report": {
@@ -77,12 +106,32 @@ CASES = [
             "auto_patch": True,
         },
     },
+    {
+        "name": "C Stack Buffer Overflow (ASan) + Bounds-Checked Patch",
+        "expected": "PATCH_VERIFIED",
+        "payload": {
+            "report": {
+                "report_id": "EVAL-004",
+                "repo_url": "https://github.com/example/http-parser-c",
+                "commit_hash": "7c8d9e0",
+                "raw_markdown": (
+                    "Stack-based buffer overflow in C file `target_app.c` inside `int parse_header(const char *input)`. "
+                    "`header_buf` is only 16 bytes and `strcpy(header_buf, input)` writes past the stack frame when "
+                    "passed a 64-byte string like `'A' * 64`."
+                ),
+            },
+            "target_source": VULN_C_APP,
+            "control_source": SAFE_C_APP,
+            "functional_test_script": C_FUNC_TEST,
+            "auto_patch": True,
+        },
+    },
 ]
 
 passed = 0
 latencies = []
 
-print("=== Running Sentinel-PoE End-to-End Evaluation Suite ===\n")
+print("=== Running Sentinel-PoE v1.1 Polyglot Evaluation Suite ===\n")
 for case in CASES:
     t0 = time.perf_counter()
     resp = client.post("/api/v1/triage", json=case["payload"])

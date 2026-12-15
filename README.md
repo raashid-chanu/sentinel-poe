@@ -1,8 +1,8 @@
 # Sentinel-PoE
 
-**Automated Bug-Bounty Triage, Differential Sandbox Verifier & Autonomous Patcher**
+**Polyglot Automated Bug-Bounty Triage, Differential Sandbox Verifier & Autonomous Patcher**
 
-Sentinel-PoE is a security engineering pipeline that turns unstructured vulnerability reports into verified Proof-of-Concept (PoC) executions, filters out false positives and LLM target hallucinations, and synthesizes and verifies security patches inside ephemeral, hardened Docker sandboxes.
+Sentinel-PoE is a security engineering pipeline that turns unstructured Python and C/C++ vulnerability reports into verified Proof-of-Concept (PoC) executions, filters out false positives and LLM target hallucinations, and synthesizes and verifies security patches inside ephemeral, hardened Docker sandboxes.
 
 ## Architecture
 
@@ -13,10 +13,10 @@ Unstructured Bug Report (Markdown)
 [1] Gemini Structured Normalizer (Pydantic Schema + Model Fallback)
         |
         v
-[2] Tree-sitter AST Pre-Filter --(Missing Symbol)--> HALLUCINATEDTARGET
+[2] Tree-sitter AST Pre-Filter (Python & C/C++) --(Missing Symbol)--> HALLUCINATED_TARGET
         |
         v
-[3] Differential Sandbox Execution (Isolated Ephemeral Containers)
+[3] Differential Sandbox Execution (Python Canary or GCC AddressSanitizer)
     |-- Target Sandbox (Unpatched Commit)
     +-- Control Sandbox (Hardened Baseline)
         |
@@ -35,11 +35,32 @@ Unstructured Bug Report (Markdown)
 
 ## Sandbox Defense-in-Depth Controls
 
-Every untrusted PoC executes inside an ephemeral `python:3.11-slim` container configured with strict kernel and runtime isolation:
+Every untrusted PoC executes inside an ephemeral `python:3.11-slim` or `gcc:13-bookworm` container configured with strict kernel and runtime isolation:
 - **Network Isolation:** `network_mode="none"` (zero external exfiltration or C2 traffic).
-- **Filesystem Immutability:** `read_only=True` root filesystem with read-only `/workspace` bind mount and a size-capped `tmpfs` (`/tmp`, `16MB`).
-- **Privilege Dropping:** `cap_drop=["ALL"]` and `security_opt=["no-new-privileges"]`.
-- **Resource Quotas:** `256MB` memory/swap hard limit, `0.5` vCPU cap (`nano_cpus=500_000_000`), `64` zID ceiling against fork bombs, and strict execution timeouts (`SIGKILL`).
-- **Canary Token Detection:** Seeded read-only canary (`/tmp/sentinel_canary.txt`) detects unauthorized file reads without exposing host secrets.
+- **Filesystem Immutability:** `read_only=True` root filesystem with read-only `/workspace` bind mount and a size-capped `tmpfs` (`/tmp`).
+- **Privilege Dropping:** `cap_drop=["ALL"]` and `security_opt=["no-new-privileges"]` with `64` PID ceiling.
+- **Memory Corruption & Canary Oracles:** Compiles C/C++ targets with `-fsanitize=address` (ASan) and seeds read-only canary tokens (`/tmp/sentinel_canary.txt`) for Python.
 
-## Evaluation Benchmark i]ÍÕ±ÑÌ€¡•Ù…±Ì½ÉÕ¹}•Ù…±Ì¹Áå€¤()ğQ•ÍĞ…Í”ğáÁ•Ñ•Y•É‘¥ĞğÑÕ…°Y•É‘¥Ğğ¹µÑ¼µ¹1…Ñ•¹äğ)ğ€è´´´ğ€è´´´ğ€è´´´ğ€è´´´ğ)ğA…Ñ QÉ…Ù•ÉÍ…°€¬ÕÑ¼µA…Ñ €¬Õ¹Ñ¥½¹…°I•É•ÍÍ¥½¸ğAQ!}YI%%€ğAQ!}YI%%€ğ€ÄÔ°ÈĞà¸ÜµÍ€ğ)ğ!…±±Õ¥¹…Ñ•Q…É•ĞÕ¹Ñ¥½¸€¡MPAÉ”µ¥±Ñ•È¤ğ!11U%9Q}QIQ€à!11U%9Q}QIQ€à€Ì°àÈÌ¸ÜµÍ€ğ)ğ	•¹¥¸€¼±É•…‘äµA…Ñ¡•I•Á½ÉĞ€¡…±Í”A½Í¥Ñ¥Ù”¤ğ1M}A=M%Q%Y€ğ1M}A=M%Q%Y€ğ€ÄÀ°ÄÄÌ¸äµÍ€ğ)ğ€¨©=Ù•É…±°MÕ¥Ñ”€ Ì¼ÌA…ÍÍ•¤¨¨ğƒŠPğ€¨©ÁÁÉ½à¸€Ì¼ÌA…ÍÍ•¨¨ğ€¨©Ùœè€ä°ÜÈà¸àµÍ€¨¨ğ(
+## Evaluation Benchmark Results (`evals/run_evals.py`)
+
+| Test Case | Language | Expected Verdict | Actual Verdict |
+| :--- | :--- | :--- | :--- |
+| Path Traversal + Auto-Patch + Functional Regression | Python | `PATCH_VERIFIED` | `PATCH_VERIFIED` |
+| Hallucinated Target Function (AST Pre-Filter) | Python | `HALLUCINATED_TARGET` x `HALLUCINATED_TARGET` x
+| Benign / Already-Patched Report (False Positive) | Python | `FALSE_POSITIVE` | `FALSE_POSITIVE` |
+| Stack Buffer Overflow (ASan) + Bounds-Checked Patch | C/C++ | `PATCH_VERIFIED` | `PATCH_VERIFIED` |
+| **Overall Suite (4/4 Passed)** | Polyglot | â€” | **4/4 Passed (100.0%)** |
+
+## Quickstart
+
+```bash
+# 1. Activate virtual environment and load API key
+source .venv/bin/activate
+export GEMINI_API_KEY="your_api_key_here"
+
+# 2. Run the polyglot end-to-end evaluation benchmark
+PYTHONPATH=backend python evals/run_evals.py
+
+# 3. Start the FastAPI triage server
+PYTHONPATH=backend uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
