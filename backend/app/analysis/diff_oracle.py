@@ -1,4 +1,4 @@
-from typing import Tuple
+from typing import Optional, Tuple
 from app.schemas import SandboxTelemetry, TriageVerdict
 
 
@@ -49,24 +49,33 @@ class DifferentialOracle:
         )
 
     @staticmethod
-    def verify_patch(patched: SandboxTelemetry) -> Tuple[TriageVerdict, str]:
-        """Verifies that an AI-generated patch neutralizes the exploit cleanly."""
-        if patched.canary_compromised:
+    def verify_patch(
+        patched_exploit_run: SandboxTelemetry,
+        patched_functional_run: Optional[SandboxTelemetry] = None,
+    ) -> Tuple[TriageVerdict, str]:
+        """Verifies exploit neutralization and functional preservation."""
+        if patched_exploit_run.canary_compromised:
             return (
                 TriageVerdict.PATCH_FAILED,
                 "Patch failed: canary token was still compromised during PoC replay.",
             )
-        if patched.timed_out or patched.oom_killed:
+        if patched_exploit_run.timed_out or patched_exploit_run.oom_killed:
             return (
                 TriageVerdict.PATCH_FAILED,
                 "Patch failed: execution timed out or exceeded memory limits.",
             )
-        if "SyntaxError" in patched.stderr or "IndentationError" in patched.stderr:
+        if "SyntaxError" in patched_exploit_run.stderr or "IndentationError" in patched_exploit_run.stderr:
             return (
                 TriageVerdict.PATCH_FAILED,
                 "Patch failed: generated code contains syntax errors.",
             )
+        if patched_functional_run is not None and patched_functional_run.exit_code != 0:
+            return (
+                TriageVerdict.PATCH_FAILED,
+                f"Patch broke legitimate functionality (exit={patched_functional_run.exit_code}): "
+                f"{patched_functional_run.stderr.strip()}",
+            )
         return (
             TriageVerdict.PATCH_VERIFIED,
-            "Patch verified: PoC neutralized with zero canary leakage or runtime faults.",
+            "Patch verified: PoC neutralized and legitimate functionality preserved.",
         )

@@ -26,7 +26,11 @@ class AutoPatcher:
     ) -> PatchProposal:
         prompt = (
             "You are an expert application security engineer. Fix the vulnerability below with minimal, "
-            "idiomatic Python changes while preserving normal functionality for legitimate inputs.\n\n"
+            "idiomatic Python changes while preserving normal functionality for legitimate inputs.\n"
+            "Security rules:\n"
+            "- For path traversal fixes, resolve paths with `os.path.realpath` and enforce boundary containment "
+            "using `os.path.commonpath([base_dir, target_path]) == base_dir` (never `startswith` without a trailing separator).\n"
+            "- Preserve existing function signatures and return values for valid inputs.\n\n"
             f"Vulnerability Category: {exploit.vuln_category.value}\n"
             f"Target Function: {exploit.target_function}\n"
             f"PoC Script That Exploited It:\n{exploit.poc_script}\n\n"
